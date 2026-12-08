@@ -1465,3 +1465,31 @@ button {
 /* 選んだ角（3Dで黄色く光っている角）の印 */
 .corner-dot { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 6px; background: #ffd43d; border: 2px solid #b36b00; vertical-align: -1px; }
 .corner-hit.is-on { background: #ffd43d; color: #1a1a1a; border-color: #b36b00; box-shadow: 0 0 0 4px rgba(255, 212, 61, .45); }
+
+/* 縦びき（幅を狭くした板）の注記 */
+.profile-rip { display: block; font-size: 12px; color: var(--color-neutral-solid-gray-600, #666); }
+.width-note { margin: 4px 0 0; font-size: 12px; line-height: 1.5; color: var(--color-neutral-solid-gray-600, #666); }
+.cutlist-rip { font-size: 11px; color: #666; }
+
+.add-step-note { margin: 4px 0 0; font-size: 13px; color: var(--color-neutral-solid-gray-600, #666); }
+.length-steps { display: flex; gap: 8px; margin-top: 6px; }
+.length-steps .dads-btn { flex: 1; }
+/* 材料取り図 */
+.matlayout { display: grid; gap: 10px; }
+.matlayout-bar { margin: 0; }
+.matlayout-bar figcaption { font-size: 13px; font-weight: bold; margin-bottom: 2px; }
+.matlayout-note { font-size: 12px; color: #555; margin: 4px 0 0; }
+@media print { .matlayout-bar { break-inside: avoid; } }
+
+/* 見る向きのボタン（画面の左下） */
+.view-bar { position: absolute; left: 12px; bottom: 12px; z-index: 6; display: flex; background: #fff; border: 1px solid #b3b3b3; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 3px rgba(0,0,0,.12); }
+.view-bar button { border: 0; background: none; padding: 8px 12px; font-size: 14px; color: #1a1a1a; min-height: 40px; cursor: pointer; }
+.view-bar button + button { border-left: 1px solid #d9d9d9; }
+.view-bar button:active { background: #e8f1fe; }
+/* 図面 */
+.drawing-sheet { max-width: 960px; }
+.dwg-wrap { overflow-x: auto; }
+.dwg { display: block; margin: 0 auto; background: #fff; }
+.dwg-note { font-size: 12px; color: #555; margin: 6px 0 0; }
+.dwg-actions { display: flex; gap: 8px; align-items: center; }
+@media print { .dwg-actions { display: none; } }

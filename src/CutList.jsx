@@ -1,6 +1,7 @@
 import { useId, useMemo } from 'react'
 import { summarizeStockUsage } from './stock'
 import { cm } from './space'
+import MaterialLayout from './MaterialLayout'
 import { cornersSummary, outlinePoints, hasCorners } from './corners'
 
 // 同じ厚み・幅・長さ・木目方向の板をまとめて「◯枚」とカウントする
@@ -9,11 +10,13 @@ function groupBoards(boards) {
   boards.forEach((b) => {
     // 角の加工が違う板は別の行にする
     const corners = hasCorners(b) ? b.corners : null
-    const key = `${b.thickness}x${b.width}x${b.length}x${b.grainAxis}x${JSON.stringify(corners)}`
+    const stockWidth = b.stockWidth && b.stockWidth !== b.width ? b.stockWidth : null
+    const key = `${b.thickness}x${b.width}x${stockWidth}x${b.length}x${b.grainAxis}x${JSON.stringify(corners)}`
     if (!map.has(key)) {
-      map.set(key, { thickness: b.thickness, width: b.width, length: b.length, grainAxis: b.grainAxis, corners, count: 0 })
+      map.set(key, { ids: [], thickness: b.thickness, width: b.width, stockWidth, length: b.length, grainAxis: b.grainAxis, corners, count: 0 })
     }
     map.get(key).count += 1
+    map.get(key).ids.push(b.id)
   })
   return Array.from(map.values()).sort((a, b) => b.length - a.length || b.width - a.width || b.thickness - a.thickness)
 }
@@ -88,13 +91,19 @@ function CutDiagram({ length, width, grainAxis, corners }) {
 export default function CutList({ open, boards, stock = [], user, title, space, spaceCheck, onClose }) {
   const groups = useMemo(() => groupBoards(boards), [boards])
   const usage = useMemo(() => summarizeStockUsage(stock, boards), [stock, boards])
+  // 板の id → 部品の番号（部品の一覧の No.）
+  const partNo = useMemo(() => {
+    const m = new Map()
+    groups.forEach((g, i) => g.ids.forEach((id) => m.set(id, i + 1)))
+    return m
+  }, [groups])
   if (!open) return null
 
   return (
     <div className="sheet-backdrop" onClick={onClose}>
       <div className="sheet cutlist-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="cutlist-header">
-          <h2>木取り表</h2>
+          <h2>部品図</h2>
           <button className="icon-btn" onClick={onClose}>
             ✕
           </button>
@@ -178,7 +187,7 @@ export default function CutList({ open, boards, stock = [], user, title, space, 
           </>
         )}
 
-        <h3 className="cutlist-subheading">木取り図</h3>
+        <h3 className="cutlist-subheading">部品の一覧</h3>
         {groups.length === 0 ? (
           <p className="cutlist-empty">板がまだありません。板を追加すると、ここに表示されます。</p>
         ) : (
@@ -187,7 +196,7 @@ export default function CutList({ open, boards, stock = [], user, title, space, 
               <thead>
                 <tr>
                   <th>No.</th>
-                  <th>木取り図</th>
+                  <th>形</th>
                   <th>厚さ</th>
                   <th>幅</th>
                   <th>長さ</th>
@@ -204,7 +213,7 @@ export default function CutList({ open, boards, stock = [], user, title, space, 
                       <CutDiagram length={g.length} width={g.width} grainAxis={g.grainAxis} corners={g.corners} />
                     </td>
                     <td>{g.thickness}mm</td>
-                    <td>{g.width}mm</td>
+                    <td>{g.width}mm{g.stockWidth && <span className="cutlist-rip"><br />（{g.stockWidth}mmから縦びき）</span>}</td>
                     <td>{g.length}mm</td>
                     <td>{g.grainAxis === 'X' ? '長さ方向' : '幅方向'}</td>
                     <td className="cutlist-corners">{g.corners ? cornersSummary(g.corners) : 'なし'}</td>
@@ -213,6 +222,9 @@ export default function CutList({ open, boards, stock = [], user, title, space, 
                 ))}
               </tbody>
             </table>
+
+            <h3 className="cutlist-subheading">材料取り図</h3>
+            <MaterialLayout usage={usage} partNo={partNo} />
             <p className="cutlist-total">合計 {boards.length}枚</p>
           </>
         )}

@@ -5,6 +5,7 @@ import AddBoardPanel from './AddBoardPanel'
 import Inspector from './Inspector'
 import DPad from './DPad'
 import CutList from './CutList'
+import DrawingSheet from './DrawingSheet'
 import CheckPanel from './CheckPanel'
 import DesignMenu from './DesignMenu'
 import StockModal from './StockModal'
@@ -24,6 +25,9 @@ import {
   findVerticalSnap,
   setOrientationQuaternion,
   topSurfaceUnder,
+  resolvePenetration,
+  penetratingIds,
+  worldAxisOfLocal,
 } from './geometry'
 import {
   saveToLocalStorage,
@@ -37,7 +41,7 @@ import {
   clearPending,
 } from './save'
 import * as db from './db'
-import { loadStock, packBars, summarizeStockUsage } from './stock'
+import { loadStock, packBars, summarizeStockUsage, stockWidthOf, lengthStepError } from './stock'
 import { checkCorners } from './corners'
 import './App.css'
 
@@ -54,9 +58,16 @@ const AUTOSAVE_DELAY = 500 // ms: 操作が止まってからこの時間後に�
 
 export default function App() {
   const [boards, setBoards] = useState([])
+  // 自動テスト用：URLに ?test=1 を付けたときだけ、今の板の一覧を読めるようにする（読むだけ）
+  useEffect(() => {
+    try { if (new URLSearchParams(location.search).get('test') === '1') window.__woodcadBoards = boards } catch { /* 無視 */ }
+  }, [boards])
   const [selectedId, setSelectedId] = useState(null)
   const [addOpen, setAddOpen] = useState(false)
   const [cutListOpen, setCutListOpen] = useState(false)
+  const [drawingOpen, setDrawingOpen] = useState(false)
+  const drawRef = useRef(null) // 図面の画像を作る（Scene が入れる）
+  const viewRef = useRef(null) // 見る向きのボタン（Scene が入れる）
   const [stockModalOpen, setStockModalOpen] = useState(false)
   const [saveMsg, setSaveMsg] = useState('')
   const [saveMsgType, setSaveMsgType] = useState('info')
@@ -462,6 +473,15 @@ export default function App() {
 
   // 在庫チェック（足りるかどうか）はAddBoardPanel側で追加前に済ませているので、
   // ここでは受け取った内容をそのまま追加する
+  // 新しい板を置く場所：ほかの板にめり込まない所を、手前へ少しずつずらして探す
+  const freeSpot = (spec, start) => {
+    for (let i = 0; i < 60; i++) {
+      const pos = [start[0] + (i % 6) * 80 * (i % 2 ? -1 : 1), start[1], start[2] + Math.floor(i / 6) * 80]
+      if (penetratingIds(spec, pos, boards).size === 0) return pos
+    }
+    return start
+  }
+
   const addBoard = ({ thickness, width, length }) => {
     const id = nextId++
     const offsetIndex = boards.length
@@ -474,11 +494,11 @@ export default function App() {
       grainAxis: 'X',
       rotation,
       // 追加した板が重ならないよう、少しずつずらして並べる
-      position: [
+      position: freeSpot({ length, thickness, width, rotation }, [
         (offsetIndex % 4) * 60 - 90,
         groundOffsetY(length, thickness, width, rotation),
         Math.floor(offsetIndex / 4) * 60 - 60,
-      ],
+      ]),
     }
     setBoardsDirty((prev) => [...prev, board])
     setSelectedId(id)
@@ -489,14 +509,17 @@ export default function App() {
   const checkLength = (id, length) => {
     const b = boards.find((x) => x.id === id)
     if (!b) return ''
-    const entry = stock.find((s) => s.thickness === b.thickness && s.width === b.width)
+    const entry = stock.find((s) => s.thickness === b.thickness && s.width === stockWidthOf(b))
+    const stepErr = lengthStepError(length)
+    if (stepErr) return stepErr
     if (!entry) return ''
     if (length > entry.stockLength) return `この板の材料は${entry.stockLength}mmまでです`
     // 角の加工が入りきらない長さにはしない
     if (checkCorners(b.corners, length, b.width)) return '角の加工が大きすぎるため、この長さにはできません。先に角の加工を小さくしてください。'
+    if (!placeAfterResize(b, { length })) return 'ほかの板にぶつかるため、この長さにはできません。少し離してから変えてください。'
     if (entry.quantity == null) return ''
     const pieces = boards
-      .filter((x) => x.thickness === b.thickness && x.width === b.width)
+      .filter((x) => x.thickness === b.thickness && stockWidthOf(x) === stockWidthOf(b))
       .map((x) => ({ id: x.id, length: x.id === id ? length : x.length }))
     if (!packBars(pieces, entry.stockLength, entry.quantity).fits) {
       return '材料が足りないため、この長さにはできません。ほかの板の長さを見直してください。'
@@ -504,15 +527,58 @@ export default function App() {
     return ''
   }
 
+  // 縦びき：選択中の板の幅を狭くしてよいか調べる。問題がなければ ''、あれば理由の文
+  const WIDTH_MIN = 10
+  const checkWidth = (id, width) => {
+    const b = boards.find((x) => x.id === id)
+    if (!b) return ''
+    const full = stockWidthOf(b)
+    if (width > full) return `この板の材料の幅は${full}mmです。それより広くはできません`
+    if (width < WIDTH_MIN) return `幅は${WIDTH_MIN}mm以上にしてください`
+    if (checkCorners(b.corners, b.length, width)) return '角の加工が大きすぎるため、この幅にはできません。先に角の加工を小さくしてください。'
+    if (!placeAfterResize(b, { width })) return 'ほかの板にぶつかるため、この幅にはできません。少し離してから変えてください。'
+    return ''
+  }
+  // 幅を変える。材料の幅と同じなら縦びきなし（stockWidth を持たない）
+  const changeWidth = (id, width) => {
+    const b = boards.find((x) => x.id === id)
+    if (!b) return
+    const full = stockWidthOf(b)
+    updateBoard(id, { width, stockWidth: width === full ? undefined : full })
+  }
+
+  // 長さ・幅を変えたあとの置き場所。板は真ん中を中心にのび縮みするので、のびた先がほかの板に
+  // めり込むときは、のびた向きにだけ（のびた量まで）ずらして、相手の面にぴったり接する位置にする。
+  // どうしても入らなければ null（2026-12-08）
+  const placeAfterResize = (b, patch, list = boards) => {
+    const merged = { ...b, ...patch }
+    const y = groundOffsetY(merged.length, merged.thickness, merged.width, merged.rotation)
+    const bottom = Math.max(0, b.position[1] - groundOffsetY(b.length, b.thickness, b.width, b.rotation))
+    const pos = [b.position[0], bottom + y, b.position[2]]
+    const others = list.filter((o) => o.id !== b.id)
+    const axes = []
+    let grow = 0
+    if (patch.length !== undefined) { axes.push(worldAxisOfLocal(b.rotation, 'x')); grow = Math.max(grow, Math.abs(patch.length - b.length)) }
+    if (patch.width !== undefined) { axes.push(worldAxisOfLocal(b.rotation, 'z')); grow = Math.max(grow, Math.abs(patch.width - b.width)) }
+    const horiz = axes.filter((a) => a !== 'y')
+    return resolvePenetration(merged, pos, others, { axes: horiz.length ? horiz : ['x', 'z'], fromPos: b.position, maxPush: grow / 2 + 0.01 })
+  }
+
   const updateBoard = (id, patch) => {
     setBoardsDirty((prev) => {
       const next = prev.map((b) => {
         if (b.id !== id || b.locked) return b
         const merged = { ...b, ...patch }
-        // 寸法を変えた場合は板が地面に埋まらないようYを補正
+        // 寸法を変えた場合：今乗っている高さを保ち、ほかの板にめり込まない位置にする
+        // （以前は床まで下ろしていたため、ほかの板の上に乗せた板の長さを変えると床に落ちていた）
         if (patch.thickness !== undefined || patch.width !== undefined || patch.length !== undefined) {
-          const y = groundOffsetY(merged.length, merged.thickness, merged.width, merged.rotation)
-          merged.position = [merged.position[0], y, merged.position[2]]
+          const p = placeAfterResize(b, patch, prev)
+          if (p) merged.position = p
+          else {
+            const y = groundOffsetY(merged.length, merged.thickness, merged.width, merged.rotation)
+            const bottom = Math.max(0, b.position[1] - groundOffsetY(b.length, b.thickness, b.width, b.rotation))
+            merged.position = [merged.position[0], bottom + y, merged.position[2]]
+          }
         }
         return merged
       })
@@ -524,18 +590,24 @@ export default function App() {
   // 回転後も「今乗っている高さ」（地面 or 他の板の上）をそのまま保つ。以前は回転のたびに
   // 強制的に地面(y=0)へ戻していたため、他の板の上に乗せた板を回転させると地面まで
   // 落ちてしまう不具合があった。
+  // 回したらほかの板にめり込むときは回さずに、理由を出す（2026-12-08）
   const applyRotation = (id, makeRotation) => {
-    setBoardsDirty((prev) =>
-      prev.map((b) => {
-        if (b.id !== id || b.locked) return b
-        const prevOffset = groundOffsetY(b.length, b.thickness, b.width, b.rotation)
-        const bottom = Math.max(0, b.position[1] - prevOffset) // 回転前の底面の高さ
-        const rotation = makeRotation(b.rotation)
-        const newOffset = groundOffsetY(b.length, b.thickness, b.width, rotation)
-        const y = bottom + newOffset
-        return { ...b, rotation, position: [b.position[0], y, b.position[2]] }
-      })
-    )
+    const b = boards.find((x) => x.id === id)
+    if (!b || b.locked) return
+    const prevOffset = groundOffsetY(b.length, b.thickness, b.width, b.rotation)
+    const bottom = Math.max(0, b.position[1] - prevOffset) // 回転前の底面の高さ
+    const rotation = makeRotation(b.rotation)
+    const newOffset = groundOffsetY(b.length, b.thickness, b.width, rotation)
+    const pos = [b.position[0], bottom + newOffset, b.position[2]]
+    const others = boards.filter((o) => o.id !== id)
+    const spec = { ...b, rotation }
+    const before = penetratingIds(b, b.position, others)
+    const after = penetratingIds(spec, pos, others)
+    if ([...after].some((oid) => !before.has(oid))) {
+      flashMsg('ほかの板にぶつかるので回せません。少し離してから回してください', 'warn')
+      return
+    }
+    setBoardsDirty((prev) => prev.map((x) => (x.id === id ? { ...x, rotation, position: pos } : x)))
   }
 
   const rotateBoard = (id, axis, deg) => applyRotation(id, (q) => rotateQuaternion(q, axis, deg))
@@ -569,7 +641,11 @@ export default function App() {
       prev.map((b) => {
         if (b.id !== selectedId || b.locked) return b
         const offset = groundOffsetY(b.length, b.thickness, b.width, b.rotation)
-        return { ...b, position: [b.position[0], offset, b.position[2]] }
+        const others = prev.filter((o) => o.id !== b.id)
+        // 下に板があって床まで下ろすとめり込むときは、その板の上で止める
+        const p = resolvePenetration(b, [b.position[0], offset, b.position[2]], others, { axes: ['y'], fromPos: b.position })
+        if (!p) return b
+        return { ...b, position: p }
       })
     )
   }
@@ -622,7 +698,12 @@ export default function App() {
           )
           if (verticalGap != null) newY = Math.max(minY, newY + verticalGap)
         }
-        return { ...b, position: [x + dx, newY, z + dz] }
+        // めり込むなら、動かした向きだけ押し戻して、相手の面にぴったり接したところで止める
+        const others = prev.filter((o) => o.id !== b.id)
+        const axes = dy !== 0 ? ['y'] : dx !== 0 && dz !== 0 ? ['x', 'z'] : dx !== 0 ? ['x'] : ['z']
+        const p = resolvePenetration(b, [x + dx, newY, z + dz], others, { axes, fromPos: b.position })
+        if (!p) return b
+        return { ...b, position: p }
       })
     )
   }
@@ -637,18 +718,17 @@ export default function App() {
   // axes: { x, z } … マス目に寄せる方向（ほかの板にそろえた方向は寄せない）
   const snapBoardXZ = (id, axes = { x: true, z: true }) => {
     setBoardsDirty((prev) =>
-      prev.map((b) =>
-        b.id === id && !b.locked
-          ? {
-              ...b,
-              position: [
-                axes.x ? snapToGrid(b.position[0]) : b.position[0],
-                b.position[1],
-                axes.z ? snapToGrid(b.position[2]) : b.position[2],
-              ],
-            }
-          : b
-      )
+      prev.map((b) => {
+        if (b.id !== id || b.locked) return b
+        const others = prev.filter((o) => o.id !== b.id)
+        const ok = (pos) => penetratingIds(b, pos, others).size <= penetratingIds(b, b.position, others).size
+        let pos = [axes.x ? snapToGrid(b.position[0]) : b.position[0], b.position[1], axes.z ? snapToGrid(b.position[2]) : b.position[2]]
+        // マス目に寄せるとめり込むなら、寄せない（その向きだけ）
+        if (!ok(pos)) pos = [b.position[0], b.position[1], pos[2]]
+        if (!ok(pos)) pos = [pos[0] === b.position[0] && axes.x ? snapToGrid(b.position[0]) : b.position[0], b.position[1], b.position[2]]
+        if (!ok(pos)) pos = b.position
+        return { ...b, position: pos }
+      })
     )
   }
 
@@ -671,7 +751,10 @@ export default function App() {
         <div className="toolbar-actions">
           {saveMsg && <span className={saveMsgType === 'warn' ? 'warn-msg' : 'save-msg'}>{saveMsg}</span>}
           <button className="btn-secondary" onClick={() => setCutListOpen(true)}>
-            木取り表
+            部品図
+          </button>
+          <button className="btn-secondary" onClick={() => setDrawingOpen(true)}>
+            図面
           </button>
           {appConfig.submitUrl ? (
             <button className="btn-send" onClick={openSubmit}>
@@ -707,6 +790,8 @@ export default function App() {
         outsideIds={spaceCheck.outsideIds}
         captureRef={captureRef}
         cameraRef={cameraRef}
+        drawRef={drawRef}
+        viewRef={viewRef}
         cornerMode={!!selectedBoard && !selectedBoard.locked && inspectorTab === 'corner'}
         cornerSel={cornerSel}
         onPickCorner={pickCorner}
@@ -743,6 +828,8 @@ export default function App() {
         onDelete={deleteBoard}
         onDeselect={() => setSelectedId(null)}
         checkLength={checkLength}
+        checkWidth={checkWidth}
+        onWidth={changeWidth}
         tab={inspectorTab}
         onTab={setInspectorTab}
         cornerSel={cornerSel}
@@ -751,6 +838,17 @@ export default function App() {
       />
 
       <DPad visible={!!selectedBoard && !selectedBoard.locked} onMove={moveSelected} onPlaceOnTop={placeOnTop} onPlaceOnFloor={placeOnFloor} />
+
+      {/* 見る向き：ボタンでカメラを等角図・正面・上・右の向きにする */}
+      {screen === 'edit' && (
+        <div className="view-bar" role="group" aria-label="見る向き">
+          {[['iso', '等角図'], ['front', '正面'], ['top', '上'], ['right', '右']].map(([k, label]) => (
+            <button key={k} onClick={() => viewRef.current && viewRef.current(k)}>{label}</button>
+          ))}
+        </div>
+      )}
+
+      <DrawingSheet open={drawingOpen} onClose={() => setDrawingOpen(false)} boards={boards} drawRef={drawRef} user={owner} title={slot?.title} />
 
       <AddBoardPanel open={addOpen} onClose={() => setAddOpen(false)} onAdd={addBoard} stock={stock} boards={boards} />
 

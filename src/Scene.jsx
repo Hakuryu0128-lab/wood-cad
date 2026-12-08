@@ -3,7 +3,8 @@ import { Canvas, useThree, useFrame } from '@react-three/fiber'
 import { OrbitControls, Grid, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import Board from './Board'
-import { findFaceSnap, findStackAlign } from './geometry'
+import { findFaceSnap, findStackAlign, resolvePenetration } from './geometry'
+import { makeDrawing, viewPreset } from './drawing'
 import { cm } from './space'
 
 const SNAP_THRESHOLD = 15 // mm: これより近づいたら面が吸い付く
@@ -66,7 +67,7 @@ function makeCapture(gl, scene, camera) {
   }
 }
 
-function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd, space, spaceCheck, outsideIds, captureRef, cameraRef, cornerMode, cornerSel, onPickCorner }) {
+function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd, space, spaceCheck, outsideIds, captureRef, cameraRef, cornerMode, cornerSel, onPickCorner, drawRef, viewRef }) {
   const { camera, gl, scene } = useThree()
   useEffect(() => {
     if (captureRef) captureRef.current = makeCapture(gl, scene, camera)
@@ -89,6 +90,14 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
   boardsRef.current = boards
   const [snapInfo, setSnapInfo] = useState(null) // { boardId, dist, snapped } | null
   const focusTargetRef = useRef(null) // 選択した板を視界の中心にするためのアニメーション目標
+  const camGoalRef = useRef(null) // 見る向きのボタン：カメラの行き先 { position, target }
+  useEffect(() => {
+    if (drawRef) drawRef.current = (list) => makeDrawing(gl, list)
+    if (viewRef) viewRef.current = (kind) => {
+      focusTargetRef.current = null
+      camGoalRef.current = viewPreset(kind, boardsRef.current, camera)
+    }
+  }, [drawRef, viewRef, gl, camera])
 
   const ndcFromClient = (clientX, clientY) => {
     const rect = gl.domElement.getBoundingClientRect()
@@ -145,6 +154,15 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
       let z = drag.startPos[2] + (point.z - drag.startPoint.z)
 
       const others = boardsRef.current.filter((b) => b.id !== drag.id)
+      // ★板どうしがめり込まないように★（2026-12-08）
+      // 行きたい位置でほかの板にめり込むなら、その板の面にぴったり接する位置まで押し戻す。
+      // 押し戻せないとき（すき間に入りきらないなど）は、その場から動かさない。
+      const moveSafely = (tx, tz) => {
+        const spec = { length: board.length, thickness: board.thickness, width: board.width, rotation: board.rotation }
+        const p = resolvePenetration(spec, [tx, board.position[1], tz], others, { axes: ['x', 'z'], fromPos: board.position })
+        if (!p) return
+        onMoveBoardXZ(drag.id, p[0], p[2])
+      }
       const { best, nearest } = findFaceSnap(
         { length: board.length, thickness: board.thickness, width: board.width, rotation: board.rotation },
         [x, board.position[1], z],
@@ -180,7 +198,7 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
           drag.alignedX = align.dx != null
           drag.alignedZ = align.dz != null
           setSnapInfo({ boardId: drag.id, dist: 0, snapped: true, kind: 'stack' })
-          onMoveBoardXZ(drag.id, x, z)
+          moveSafely(x, z)
           return
         }
         drag.alignedX = false
@@ -192,7 +210,7 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
         }
       }
 
-      onMoveBoardXZ(drag.id, x, z)
+      moveSafely(x, z)
     }
     const handleUp = () => {
       const drag = dragRef.current
@@ -227,6 +245,20 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
   }, [selectedId])
 
   useFrame(() => {
+    // 見る向きのボタンを押したときは、カメラを少しずつその向きへ動かす
+    const goal = camGoalRef.current
+    if (goal && controlsRef.current) {
+      const controls = controlsRef.current
+      camera.position.lerp(goal.position, 0.18)
+      controls.target.lerp(goal.target, 0.18)
+      if (camera.position.distanceTo(goal.position) < 0.5 && controls.target.distanceTo(goal.target) < 0.5) {
+        camera.position.copy(goal.position)
+        controls.target.copy(goal.target)
+        camGoalRef.current = null
+      }
+      controls.update()
+      return
+    }
     const target = focusTargetRef.current
     const controls = controlsRef.current
     if (!target || !controls) return
@@ -331,7 +363,7 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
 }
 
 // 単位は mm。作業台は400mm四方を想定。
-export default function Scene({ boards, selectedId, onSelect, onDeselect, onMoveBoardXZ, onDragEnd, space, spaceCheck, outsideIds, captureRef, cameraRef, cornerMode, cornerSel, onPickCorner }) {
+export default function Scene({ boards, selectedId, onSelect, onDeselect, onMoveBoardXZ, onDragEnd, space, spaceCheck, outsideIds, captureRef, cameraRef, cornerMode, cornerSel, onPickCorner, drawRef, viewRef }) {
   return (
     <Canvas
       shadows
@@ -352,6 +384,8 @@ export default function Scene({ boards, selectedId, onSelect, onDeselect, onMove
         cornerMode={cornerMode}
         cornerSel={cornerSel}
         onPickCorner={onPickCorner}
+        drawRef={drawRef}
+        viewRef={viewRef}
       />
     </Canvas>
   )

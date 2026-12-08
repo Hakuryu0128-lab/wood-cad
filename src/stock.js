@@ -86,17 +86,23 @@ export function packBars(pieces, stockLength, quantity) {
   return { fits: unassigned.length === 0, bars, unassigned }
 }
 
+// 板がどの材料（厚み×幅）から切り出されるか。
+// 縦びきで幅を狭くした板は stockWidth に元の材料の幅を持つ（切り落とした残りは使わない＝材料はその長さぶん1枚使う）。
+export function stockWidthOf(b) {
+  return b.stockWidth ?? b.width
+}
+
 // 現在配置されている板を、在庫のプロファイル（厚み・幅）ごとに集計する。
 // quantityが設定されているプロファイルは、実際の切り出し可否(クリアランス込み)を計算する。
 export function summarizeStockUsage(stock, boards) {
   return stock.map((s) => {
     const pieces = boards
-      .filter((b) => b.thickness === s.thickness && b.width === s.width)
-      .map((b) => ({ id: b.id, length: b.length }))
+      .filter((b) => b.thickness === s.thickness && stockWidthOf(b) === s.width)
+      .map((b) => ({ id: b.id, length: b.length, width: b.width }))
     const totalUsed = pieces.reduce((sum, p) => sum + p.length, 0)
 
     if (s.quantity == null) {
-      return { ...s, count: pieces.length, totalUsed, totalRequired: totalUsed, totalCapacity: null, fits: true, bars: [] }
+      return { ...s, count: pieces.length, totalUsed, totalRequired: totalUsed, totalCapacity: null, fits: true, bars: packBars(pieces, s.stockLength, null).bars }
     }
 
     const { fits, bars } = packBars(pieces, s.stockLength, s.quantity)
@@ -119,7 +125,7 @@ export function canAddLength(stock, boards, { thickness, width, length }) {
   const entry = stock.find((s) => s.thickness === thickness && s.width === width)
   if (!entry || entry.quantity == null) return true
   const pieces = boards
-    .filter((b) => b.thickness === thickness && b.width === width)
+    .filter((b) => b.thickness === thickness && stockWidthOf(b) === width)
     .map((b) => ({ id: b.id, length: b.length }))
   pieces.push({ id: '__candidate__', length })
   return packBars(pieces, entry.stockLength, entry.quantity).fits
@@ -130,14 +136,26 @@ export function canAddLength(stock, boards, { thickness, width, length }) {
 export function maxAddableLength(stock, boards, { thickness, width }) {
   const entry = stock.find((s) => s.thickness === thickness && s.width === width)
   if (!entry) return 0
-  if (entry.quantity == null) return entry.stockLength
-  const can = (len) => canAddLength(stock, boards, { thickness, width, length: len })
+  // 長さは15mmきざみ（2026-12-08）。15の倍数で、いちばん長いものを探す
+  const top = Math.floor(entry.stockLength / LENGTH_STEP)
+  if (entry.quantity == null) return top * LENGTH_STEP
+  const can = (k) => canAddLength(stock, boards, { thickness, width, length: k * LENGTH_STEP })
   if (!can(1)) return 0
-  let lo = 1, hi = Math.floor(entry.stockLength)
+  let lo = 1, hi = top
   while (lo < hi) {
     const mid = Math.ceil((lo + hi) / 2)
     if (can(mid)) lo = mid
     else hi = mid - 1
   }
-  return lo
+  return lo * LENGTH_STEP
+}
+
+// 板の長さは15mmきざみ（15の倍数）だけ（2026-12-08 本人の依頼）
+export const LENGTH_STEP = 15
+export function lengthStepError(len) {
+  if (len % LENGTH_STEP !== 0) {
+    const lo = Math.max(LENGTH_STEP, Math.floor(len / LENGTH_STEP) * LENGTH_STEP)
+    return `長さは${LENGTH_STEP}mmきざみにしてください（たとえば ${lo}mm か ${lo + LENGTH_STEP}mm）`
+  }
+  return ''
 }

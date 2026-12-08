@@ -241,3 +241,71 @@ export function setOrientationQuaternion(quaternion, kind) {
   const heading = headingOf(quaternion || IDENTITY_QUATERNION, current)
   return rotateQuaternion(BASE[kind], 'y', heading)
 }
+
+// ---- 板どうしがめり込まないようにする（2026-12-08） ----
+// 板は90°刻みでしか回らないので、ワールドの箱（Box3）どうしの重なりで正確に判定できる。
+// 面どうしがぴったり接している（重なり 0）のは OK。EPS より深く入り込んだら「めり込み」。
+const PEN_EPS = 0.5 // mm
+
+function boxOf(b, pos) {
+  return boardBox(b.length, b.thickness, b.width, b.rotation, pos || b.position)
+}
+function penetrates(A, B) {
+  return (
+    Math.min(A.max.x, B.max.x) - Math.max(A.min.x, B.min.x) > PEN_EPS &&
+    Math.min(A.max.y, B.max.y) - Math.max(A.min.y, B.min.y) > PEN_EPS &&
+    Math.min(A.max.z, B.max.z) - Math.max(A.min.z, B.min.z) > PEN_EPS
+  )
+}
+
+// spec（寸法と向き）の板を pos に置いたとき、めり込む相手の id の集合
+export function penetratingIds(spec, pos, others) {
+  const A = boxOf(spec, pos)
+  const ids = new Set()
+  for (const o of others) if (penetrates(A, boxOf(o))) ids.add(o.id)
+  return ids
+}
+
+// 板を pos へ動かしたい。めり込むなら、めり込んだ相手の面にぴったり接する位置まで押し戻す。
+//   spec    … 動かす板（length/thickness/width/rotation）
+//   pos     … 動かしたい位置
+//   others  … ほかの板
+//   axes    … 押し戻してよい向き（例 ['x','z']）。いちばん少ない押し戻しで済む向きを選ぶ
+//   fromPos … 動かす前の位置。動かす前からめり込んでいた相手（古いデータなど）は気にしない
+//   maxPush … これ以上は押し戻さない（遠くへ飛ばない）
+// 戻り値：めり込まない位置 [x,y,z]。どうしても無理なら null（呼ぶ側は動かさない）
+export function resolvePenetration(spec, pos, others, { axes = ['x', 'z'], fromPos = null, maxPush = Infinity } = {}) {
+  const ignore = fromPos ? penetratingIds(spec, fromPos, others) : new Set()
+  const targets = others.filter((o) => !ignore.has(o.id))
+  let p = [...pos]
+  const idx = { x: 0, y: 1, z: 2 }
+  for (let iter = 0; iter < 8; iter++) {
+    const A = boxOf(spec, p)
+    const hit = targets.find((o) => penetrates(A, boxOf(o)))
+    if (!hit) return p
+    const B = boxOf(hit)
+    let best = null
+    for (const ax of axes) {
+      for (const d of [B.max[ax] - A.min[ax], B.min[ax] - A.max[ax]]) {
+        const np = [...p]
+        np[idx[ax]] += d
+        // 押し戻した結果、最初の位置から maxPush 以上離れるものは使わない
+        if (Math.abs(np[idx[ax]] - pos[idx[ax]]) > maxPush) continue
+        // 床より下には押し込まない
+        if (ax === 'y' && boxOf(spec, np).min.y < -PEN_EPS) continue
+        if (!best || Math.abs(d) < Math.abs(best.d)) best = { np, d }
+      }
+    }
+    if (!best) return null
+    p = best.np
+  }
+  const A = boxOf(spec, p)
+  return targets.some((o) => penetrates(A, boxOf(o))) ? null : p
+}
+
+// 板の長さ・幅・厚みのうち、ワールドでどの向き（x/y/z）を向いているか
+export function worldAxisOfLocal(quaternion, local) {
+  const v = localAxisWorld(quaternion || IDENTITY_QUATERNION, local)
+  const a = [Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)]
+  return a[0] >= a[1] && a[0] >= a[2] ? 'x' : a[1] >= a[2] ? 'y' : 'z'
+}

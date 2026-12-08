@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { canAddLength, maxAddableLength } from './stock'
+import { canAddLength, maxAddableLength, lengthStepError, LENGTH_STEP } from './stock'
 
 // 厚み・幅は変更しないルール：まず在庫リストから「どの板を使うか」(厚み×幅)を選び、
 // そのあとに「どれだけの長さを切り出すか」を決める、という2段階の流れにする。
@@ -44,6 +44,11 @@ export default function AddBoardPanel({ open, onClose, onAdd, stock = [] , board
     const len = Number(length)
     if (!Number.isFinite(len) || len <= 0) {
       setError('長さを正しく入力してください')
+      return
+    }
+    const stepErr = lengthStepError(len)
+    if (stepErr) {
+      setError(stepErr)
       return
     }
     if (len > profile.stockLength) {
@@ -114,7 +119,8 @@ export default function AddBoardPanel({ open, onClose, onAdd, stock = [] , board
                 長さ（mm）
                 <input
                   type="number"
-                  min="1"
+                  min={LENGTH_STEP}
+                  step={LENGTH_STEP}
                   max={profile.stockLength}
                   value={length}
                   onChange={(e) => {
@@ -125,6 +131,7 @@ export default function AddBoardPanel({ open, onClose, onAdd, stock = [] , board
               </label>
             </div>
 
+            <p className="add-step-note">長さは{LENGTH_STEP}mmきざみです（15・30・45…）。</p>
             {error && <p className="add-error">{error}</p>}
 
             <div className="sheet-actions">

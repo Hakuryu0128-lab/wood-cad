@@ -31,7 +31,7 @@ const ORIENTATIONS = [
   { kind: 'upright', label: '縦に立てる', box: { w: 5, h: 40, d: 20 } },
 ]
 
-export default function Inspector({ board, onChange, onRotate, onOrientation, onToggleLock, onDelete, onDeselect, checkLength, tab: tabProp, onTab, cornerSel, onCornerSel, cameraRef }) {
+export default function Inspector({ board, onChange, onRotate, onOrientation, onToggleLock, onDelete, onDeselect, checkLength, checkWidth, onWidth, tab: tabProp, onTab, cornerSel, onCornerSel, cameraRef }) {
   // たたむと見出しだけの細い帯になり、3Dの作業領域が広がる
   const [collapsed, setCollapsed] = useState(false)
   // パネルを短くするため、内容を3つのタブに分けて、選んだタブだけを出す
@@ -48,12 +48,43 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
     setLengthDraft(boardLength == null ? '' : String(boardLength))
     setLengthError('')
   }, [boardId, boardLength])
+  // 幅（縦びき）も長さと同じく、入力中の値を別に持つ
+  const [widthDraft, setWidthDraft] = useState('')
+  const [widthError, setWidthError] = useState('')
+  const boardWidth = board?.width
+  useEffect(() => {
+    setWidthDraft(boardWidth == null ? '' : String(boardWidth))
+    setWidthError('')
+  }, [boardId, boardWidth])
   if (!board) return null
+  const fullWidth = board.stockWidth ?? board.width
+  const ripped = board.width < fullWidth
+
+  const changeWidth = (e) => {
+    const text = e.target.value
+    setWidthDraft(text)
+    const v = Number(text)
+    if (text === '' || !Number.isFinite(v) || v <= 0) {
+      setWidthError('幅を入力してください')
+      return
+    }
+    const err = checkWidth ? checkWidth(board.id, v) : ''
+    setWidthError(err)
+    if (!err && onWidth) onWidth(board.id, v)
+  }
+  const blurWidth = () => {
+    if (String(board.width) !== widthDraft) setWidthDraft(String(board.width))
+  }
 
   const orientation = getOrientation(board.rotation)
 
-  const changeLength = (e) => {
-    const text = e.target.value
+  const changeLength = (e) => setLengthText(e.target.value)
+  // iPadには入力欄の▲▼が無いので、15mmずつ増やす・減らすボタンも置く
+  const stepLength = (d) => {
+    const cur = Number(lengthDraft) || board.length
+    setLengthText(String(Math.max(15, Math.round(cur / 15) * 15 + d)))
+  }
+  const setLengthText = (text) => {
     setLengthDraft(text)
     const v = Number(text)
     if (text === '' || !Number.isFinite(v) || v <= 0) {
@@ -95,6 +126,7 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
       <div className="inspector-body" hidden={collapsed}>
       <p className="profile-readout">
         厚さ {board.thickness}mm × 幅 {board.width}mm × 長さ {board.length}mm
+        {ripped && <span className="profile-rip">（幅{fullWidth}mmの材料を縦に切る）</span>}
       </p>
 
       {board.locked ? (
@@ -109,7 +141,7 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
       ) : (
         <>
           <div className="insp-tabs" role="tablist" aria-label="設定する内容">
-            {[['orient', '向き'], ['size', '長さ・木目'], ['corner', '角']].map(([k, label]) => (
+            {[['orient', '向き'], ['size', '長さ・幅'], ['corner', '角']].map(([k, label]) => (
               <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'is-on' : ''} onClick={() => setTab(k)}>
                 {label}
               </button>
@@ -142,7 +174,7 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
           )}
 
           {tab === 'size' && (
-            <div role="tabpanel" aria-label="長さ・木目">
+            <div role="tabpanel" aria-label="長さ・幅・木目">
           <div className="field">
             <label className="field-label" htmlFor="insp-length">
               長さ（mm）
@@ -152,17 +184,57 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
               className="dads-input"
               type="number"
               inputMode="numeric"
-              min="1"
+              min="15"
+              step="15"
               value={lengthDraft}
               onChange={changeLength}
               onBlur={blurLength}
               aria-invalid={lengthError ? 'true' : 'false'}
               aria-describedby={lengthError ? 'insp-length-error' : undefined}
             />
+            <div className="length-steps" role="group" aria-label="長さを15mmずつ変える">
+              <button className="dads-btn outline sm" onClick={() => stepLength(-15)}>−15mm</button>
+              <button className="dads-btn outline sm" onClick={() => stepLength(15)}>＋15mm</button>
+            </div>
             {lengthError && (
               <p id="insp-length-error" className="field-error" role="alert">
                 {lengthError}
               </p>
+            )}
+          </div>
+
+          <div className="field">
+            <label className="field-label" htmlFor="insp-width">
+              幅（mm）
+            </label>
+            <input
+              id="insp-width"
+              className="dads-input"
+              type="number"
+              inputMode="numeric"
+              min="10"
+              max={fullWidth}
+              value={widthDraft}
+              onChange={changeWidth}
+              onBlur={blurWidth}
+              aria-invalid={widthError ? 'true' : 'false'}
+              aria-describedby={widthError ? 'insp-width-error' : 'insp-width-note'}
+            />
+            {widthError ? (
+              <p id="insp-width-error" className="field-error" role="alert">
+                {widthError}
+              </p>
+            ) : (
+              <p id="insp-width-note" className="width-note">
+                {ripped
+                  ? `幅${fullWidth}mmの材料を縦に切って${board.width}mmにします。切り落とした残りは使いません。`
+                  : `材料の幅は${fullWidth}mmです。狭くすると、縦に切って幅をせまくします。`}
+              </p>
+            )}
+            {ripped && (
+              <button className="dads-btn outline sm wide" onClick={() => onWidth && onWidth(board.id, fullWidth)}>
+                元の幅（{fullWidth}mm）に戻す
+              </button>
             )}
           </div>
 
