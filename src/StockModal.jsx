@@ -37,7 +37,7 @@ export default function StockModal({ open, stock = [], boards = [], onClose }) {
                       {j + 1}本目（長さ{u.stockLength}mm）・残り {Math.round(bar.leftover)}mm
                       {!bar.fits && <span className="stock-modal-warn"> ・ 収まりません</span>}
                     </div>
-                    <BarDiagram bar={bar} stockLength={u.stockLength} width={600} height={36} showLabels />
+                    <BarDiagram bar={bar} stockLength={u.stockLength} stockWidth={u.width} width={600} showLabels />
                   </div>
                 ))
               )}

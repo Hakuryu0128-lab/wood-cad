@@ -1459,7 +1459,7 @@ button {
   .inspector { width: 256px; max-width: calc(100% - 16px); }
 }
 .orient-grid > .orient-btn { min-width: 0; }
-.orient-btn svg { width: 100%; max-width: 64px; height: auto; }
+.orient-btn svg { width: 100%; max-width: 64px; height: 44px; flex: none; }
 .inspector-header { min-width: 0; }
 
 /* 選んだ角（3Dで黄色く光っている角）の印 */
@@ -1493,3 +1493,7 @@ button {
 .dwg-note { font-size: 12px; color: #555; margin: 6px 0 0; }
 .dwg-actions { display: flex; gap: 8px; align-items: center; }
 @media print { .dwg-actions { display: none; } }
+.length-steps .dads-btn + .dads-btn { margin-top: 0; }
+.length-steps { align-items: stretch; }
+.grain-readout { margin: 4px 0 8px; font-size: 13px; color: var(--color-neutral-solid-gray-600, #666); }
+.bar-diagram { max-width: 100%; height: auto; display: block; }

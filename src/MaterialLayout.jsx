@@ -15,7 +15,8 @@ function Hatch({ id, color = '#b8b8b8' }) {
 
 function StockBar({ u, bar, index, partNo }) {
   const scale = W / u.stockLength
-  const h = Math.max(24, Math.min(140, u.width * scale))
+  // 縦横比は本物どおり（細すぎるときだけ最低12px）
+  const h = Math.max(12, u.width * scale)
   const sy = h / u.width // 幅方向の倍率（細い材料も見えるように）
   const top = 18
   const svgH = top + h + 22

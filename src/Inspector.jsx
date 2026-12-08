@@ -10,17 +10,24 @@ import CornerEditor from './CornerEditor'
 function IsoBox({ w, h, d, highlight }) {
   const c = Math.cos(Math.PI / 6)
   const s = 0.5
-  const P = (x, y, z) => [40 + (x - z) * c, 46 + (x + z) * s - y]
-  const pts = (arr) => arr.map((p) => p.join(',')).join(' ')
+  const P = (x, y, z) => [(x - z) * c, (x + z) * s - y]
+  const pts = (arr) => arr.map((p) => p.map((v) => v.toFixed(1)).join(',')).join(' ')
   const top = [P(0, h, 0), P(w, h, 0), P(w, h, d), P(0, h, d)]
   const left = [P(0, 0, d), P(w, 0, d), P(w, h, d), P(0, h, d)]
   const right = [P(w, 0, 0), P(w, 0, d), P(w, h, d), P(w, h, 0)]
+  // 絵がはみ出して見切れないよう、描いた形の範囲に合わせて枠（viewBox）を決める
+  const all = [...top, ...left, ...right]
+  const pad = 2
+  const minX = Math.min(...all.map((p) => p[0])) - pad
+  const maxX = Math.max(...all.map((p) => p[0])) + pad
+  const minY = Math.min(...all.map((p) => p[1])) - pad
+  const maxY = Math.max(...all.map((p) => p[1])) + pad
   const stroke = highlight ? '#0017c1' : '#4d4d4d'
   return (
-    <svg viewBox="0 0 80 64" width="64" height="52" aria-hidden="true">
-      <polygon points={pts(top)} fill="#e8c08a" stroke={stroke} strokeWidth="1.2" />
-      <polygon points={pts(left)} fill="#c08a55" stroke={stroke} strokeWidth="1.2" />
-      <polygon points={pts(right)} fill="#a8713f" stroke={stroke} strokeWidth="1.2" />
+    <svg viewBox={`${minX.toFixed(1)} ${minY.toFixed(1)} ${(maxX - minX).toFixed(1)} ${(maxY - minY).toFixed(1)}`} width="64" height="44" preserveAspectRatio="xMidYMid meet" aria-hidden="true">
+      <polygon points={pts(top)} fill="#e8c08a" stroke={stroke} strokeWidth="1.2" strokeLinejoin="round" />
+      <polygon points={pts(left)} fill="#c08a55" stroke={stroke} strokeWidth="1.2" strokeLinejoin="round" />
+      <polygon points={pts(right)} fill="#a8713f" stroke={stroke} strokeWidth="1.2" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -238,25 +245,8 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
             )}
           </div>
 
-          <div className="field">
-            <span className="field-label">木目の向き</span>
-            <div className="segmented" role="group" aria-label="木目の向き">
-              <button
-                className={board.grainAxis === 'X' ? 'is-on' : ''}
-                aria-pressed={board.grainAxis === 'X'}
-                onClick={() => onChange(board.id, { grainAxis: 'X' })}
-              >
-                長さ方向
-              </button>
-              <button
-                className={board.grainAxis === 'Z' ? 'is-on' : ''}
-                aria-pressed={board.grainAxis === 'Z'}
-                onClick={() => onChange(board.id, { grainAxis: 'Z' })}
-              >
-                幅方向
-              </button>
-            </div>
-          </div>
+          {/* 木目の向きは変えられない（材料は長さ方向に木目が通っているため。2026-12-08 本人の依頼） */}
+          <p className="grain-readout">木目の向き：{board.grainAxis === 'Z' ? '幅方向' : '長さ方向'}（材料のとおりなので変えられません）</p>
 
             </div>
           )}

@@ -35,7 +35,7 @@ export default function CheckPanel({ stock = [], boards = [], space, check, onOp
               {usage.map((u, i) => (
                 <span key={i} className="check-bar-row">
                   <span className="check-bar-label">{u.thickness}×{u.width}</span>
-                  {u.bars.map((bar, j) => <BarDiagram key={j} bar={bar} stockLength={u.stockLength} width={60} height={10} />)}
+                  {u.bars.map((bar, j) => <BarDiagram key={j} bar={bar} stockLength={u.stockLength} stockWidth={u.width} width={64} />)}
                 </span>
               ))}
             </span>
