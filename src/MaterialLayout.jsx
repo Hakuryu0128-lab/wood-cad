@@ -13,55 +13,107 @@ function Hatch({ id, color = '#b8b8b8' }) {
   )
 }
 
+const KERF = 2 // 切断線から仕上がり寸法線までの切りしろ（片側。stock.js の CLEARANCE と同じ）
+const C_FIN = '#111111' // 仕上がり寸法線
+const C_CUT = '#d6001c' // 切断線
+const C_DIM = '#0017c1' // 寸法線
+
+function Arrow({ id }) {
+  return (
+    <marker id={id} viewBox="0 0 10 10" refX="10" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse" markerUnits="userSpaceOnUse">
+      <path d="M0,1.5 L10,5 L0,8.5 z" fill={C_DIM} />
+    </marker>
+  )
+}
+
+// 材料1本の材料取り図。
+//   仕上がり寸法線（黒の太い線）… 部品のできあがりの大きさ
+//   切断線（赤の破線）……………… のこぎりで切る線。仕上がり寸法線から切りしろ2mm外側
+//   寸法線（青）…………………………… 部品の長さ・幅
 function StockBar({ u, bar, index, partNo }) {
   const scale = W / u.stockLength
   // 縦横比は本物どおり（細すぎるときだけ最低12px）
   const h = Math.max(12, u.width * scale)
-  const sy = h / u.width // 幅方向の倍率（細い材料も見えるように）
-  const top = 18
-  const svgH = top + h + 22
+  const sy = h / u.width
+  const left = 34 // 材料の幅の寸法を書く場所
+  const top = 30 // 部品の長さの寸法を書く場所
+  const svgW = left + W + 6
+  const svgH = top + h + 28
   const hid = `hatch-${u.thickness}-${u.width}-${index}`
+  const aid = `arr-${u.thickness}-${u.width}-${index}`
+  const X = (mm) => left + mm * scale
+  const Y = (mm) => top + mm * sy
+  // 切断線の位置（長さ方向）：部品と部品の間（切りしろ2mm＋2mm の真ん中）、最後の部品のあと（残りがあるとき）
+  const cuts = []
+  bar.placed.forEach((p, i) => {
+    const last = i === bar.placed.length - 1
+    if (!last || bar.leftover > 0) cuts.push(p.end + KERF)
+  })
   return (
     <figure className="matlayout-bar">
       <figcaption>
         材料 {index + 1}本目（厚さ{u.thickness}×幅{u.width}×長さ{u.stockLength}mm）
       </figcaption>
-      <svg viewBox={`0 0 ${W + 2} ${svgH}`} width="100%" role="img" aria-label={`材料${index + 1}本目の材料取り図`}>
+      <svg viewBox={`0 0 ${svgW} ${svgH}`} width="100%" role="img" aria-label={`材料${index + 1}本目の材料取り図`}>
         <defs>
           <Hatch id={hid} />
+          <Arrow id={aid} />
         </defs>
         {/* 材料そのもの */}
-        <rect x={1} y={top} width={W} height={h} fill="#f6efe2" stroke="#4d4d4d" />
+        <rect x={X(0)} y={Y(0)} width={W} height={h} fill="#f6efe2" stroke="#8a8a8a" />
         {bar.placed.map((p, i) => {
-          const x = 1 + p.start * scale
+          const x = X(p.start)
           const w = Math.max(1, (p.end - p.start) * scale)
-          const ph = (p.width ?? u.width) * sy
+          const pw = p.width ?? u.width
+          const ph = pw * sy
+          const ripped = pw < u.width - 0.01
           const no = partNo.get(p.id)
           return (
             <g key={i}>
-              <rect x={x} y={top} width={w} height={ph} fill="#e8c08a" stroke="#4d4d4d" />
-              {ph < h - 0.5 && <rect x={x} y={top + ph} width={w} height={h - ph} fill={`url(#${hid})`} stroke="#4d4d4d" strokeDasharray="3 2" />}
+              {/* 縦びきで使わない部分 */}
+              {ripped && <rect x={x} y={Y(pw)} width={w} height={h - ph} fill={`url(#${hid})`} />}
+              {/* 仕上がり寸法線 */}
+              <rect x={x} y={Y(0)} width={w} height={ph} fill="#e8c08a" stroke={C_FIN} strokeWidth="1.8" />
+              {/* 縦びきの切断線（幅の方向）：仕上がり寸法線から切りしろの外側 */}
+              {ripped && pw + KERF < u.width && (
+                <line x1={Math.max(X(0), x - KERF * scale)} y1={Y(pw + KERF)} x2={Math.min(X(u.stockLength), x + w + KERF * scale)} y2={Y(pw + KERF)} stroke={C_CUT} strokeWidth="1.2" strokeDasharray="5 3" />
+              )}
               {no != null && (
                 <g>
-                  <circle cx={x + w / 2} cy={top + Math.min(ph, h) / 2} r={9} fill="#fff" stroke="#0017c1" />
-                  <text x={x + w / 2} y={top + Math.min(ph, h) / 2 + 4} fontSize="11" textAnchor="middle" fill="#0017c1" fontWeight="bold">{no}</text>
+                  <circle cx={x + w / 2} cy={Y(0) + Math.min(ph, h) / 2} r={9} fill="#fff" stroke={C_FIN} />
+                  <text x={x + w / 2} y={Y(0) + Math.min(ph, h) / 2 + 4} fontSize="11" textAnchor="middle" fontWeight="bold">{no}</text>
                 </g>
               )}
-              {/* 長さの寸法 */}
-              <text x={x + w / 2} y={top - 5} fontSize="10" textAnchor="middle" fill="#333">{p.length}</text>
-              {/* 縦びきした幅 */}
-              {ph < h - 0.5 && w > 34 && (
-                <text x={x + 4} y={top + ph - 4} fontSize="9" fill="#333">幅{p.width}</text>
+              {/* 長さの寸法線（仕上がり寸法） */}
+              <line x1={x} y1={top - 4} x2={x} y2={top - 16} stroke={C_DIM} strokeWidth="0.6" />
+              <line x1={x + w} y1={top - 4} x2={x + w} y2={top - 16} stroke={C_DIM} strokeWidth="0.6" />
+              <line x1={x} y1={top - 12} x2={x + w} y2={top - 12} stroke={C_DIM} strokeWidth="0.8" markerStart={`url(#${aid})`} markerEnd={`url(#${aid})`} />
+              <text x={x + w / 2} y={top - 15} fontSize="10" textAnchor="middle" fill={C_DIM}>{p.length}</text>
+              {/* 縦びきした幅の寸法線（部品の中、右のはし近く） */}
+              {ripped && ph > 14 && (
+                <g>
+                  <line x1={x + w - 8} y1={Y(0)} x2={x + w - 8} y2={Y(pw)} stroke={C_DIM} strokeWidth="0.8" markerStart={`url(#${aid})`} markerEnd={`url(#${aid})`} />
+                  <text x={x + w - 11} y={Y(pw / 2) + 3} fontSize="9" textAnchor="end" fill={C_DIM}>{pw}</text>
+                </g>
               )}
             </g>
           )
         })}
+        {/* 切断線（長さの方向） */}
+        {cuts.map((c, i) => (
+          <line key={'cut' + i} x1={X(c)} y1={Y(0) - 3} x2={X(c)} y2={Y(u.width) + 3} stroke={C_CUT} strokeWidth="1.2" strokeDasharray="5 3" />
+        ))}
+        {/* 材料の幅の寸法線（左） */}
+        <line x1={left - 4} y1={Y(0)} x2={left - 18} y2={Y(0)} stroke={C_DIM} strokeWidth="0.6" />
+        <line x1={left - 4} y1={Y(u.width)} x2={left - 18} y2={Y(u.width)} stroke={C_DIM} strokeWidth="0.6" />
+        {h > 16 && <line x1={left - 14} y1={Y(0)} x2={left - 14} y2={Y(u.width)} stroke={C_DIM} strokeWidth="0.8" markerStart={`url(#${aid})`} markerEnd={`url(#${aid})`} />}
+        <text x={left - 17} y={Y(u.width / 2) + 3} fontSize="9" textAnchor="end" fill={C_DIM}>{u.width}</text>
         {bar.leftover > 0 && (
-          <text x={1 + (u.stockLength - bar.leftover / 2) * scale} y={top + h / 2 + 4} fontSize="10" textAnchor="middle" fill="#777">
+          <text x={X(u.stockLength - bar.leftover / 2)} y={Y(u.width / 2) + 4} fontSize="10" textAnchor="middle" fill="#777">
             残り{Math.round(bar.leftover)}
           </text>
         )}
-        <text x={1} y={top + h + 15} fontSize="10" fill="#555">
+        <text x={left} y={top + h + 18} fontSize="10" fill="#555">
           使う長さ {Math.round(bar.usedLength)}mm（切りしろ込み）／{u.stockLength}mm
         </text>
       </svg>
@@ -88,7 +140,12 @@ export default function MaterialLayout({ usage = [], partNo }) {
           {lack && <p className="field-error">この材料では足りません。入りきらない部品があります。</p>}
         </section>
       ))}
-      <p className="matlayout-note">○の数字は部品の番号です。斜線は、縦に切って使わない部分です。部品と部品のあいだには、のこぎりの切りしろ（2mm＋2mm）をとっています。</p>
+      <div className="matlayout-legend" aria-label="線の種類">
+        <span><svg width="34" height="10" aria-hidden="true"><line x1="2" y1="5" x2="32" y2="5" stroke="#111" strokeWidth="2.4" /></svg>仕上がり寸法線</span>
+        <span><svg width="34" height="10" aria-hidden="true"><line x1="2" y1="5" x2="32" y2="5" stroke="#d6001c" strokeWidth="1.6" strokeDasharray="5 3" /></svg>切断線</span>
+        <span><svg width="34" height="10" aria-hidden="true"><line x1="2" y1="5" x2="32" y2="5" stroke="#0017c1" strokeWidth="1" /></svg>寸法線</span>
+      </div>
+      <p className="matlayout-note">○の数字は部品の番号です。切断線は、仕上がり寸法線から切りしろ2mm外側に引きます（部品と部品のあいだは 2mm＋2mm）。斜線は、縦に切って使わない部分です。寸法の単位はmm。</p>
     </div>
   )
 }

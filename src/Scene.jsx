@@ -4,7 +4,7 @@ import { OrbitControls, Grid, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import Board from './Board'
 import { findFaceSnap, findStackAlign, resolvePenetration } from './geometry'
-import { makeDrawing, viewPreset } from './drawing'
+import { makeThirdAngle, makeIsometric, viewPreset } from './drawing'
 import { cm } from './space'
 
 const SNAP_THRESHOLD = 15 // mm: これより近づいたら面が吸い付く
@@ -92,7 +92,7 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
   const focusTargetRef = useRef(null) // 選択した板を視界の中心にするためのアニメーション目標
   const camGoalRef = useRef(null) // 見る向きのボタン：カメラの行き先 { position, target }
   useEffect(() => {
-    if (drawRef) drawRef.current = (list) => makeDrawing(gl, list)
+    if (drawRef) drawRef.current = { third: (list) => makeThirdAngle(gl, list), iso: (list, partNo) => makeIsometric(gl, list, partNo) }
     if (viewRef) viewRef.current = (kind) => {
       focusTargetRef.current = null
       camGoalRef.current = viewPreset(kind, boardsRef.current, camera)

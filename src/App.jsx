@@ -60,7 +60,7 @@ export default function App() {
   const [boards, setBoards] = useState([])
   // 自動テスト用：URLに ?test=1 を付けたときだけ、今の板の一覧を読めるようにする（読むだけ）
   useEffect(() => {
-    try { if (new URLSearchParams(location.search).get('test') === '1') window.__woodcadBoards = boards } catch { /* 無視 */ }
+    try { if (new URLSearchParams(location.search).get('test') === '1') { window.__woodcadBoards = boards; window.__woodcadSetBoards = (list) => setBoardsDirty(list) } } catch { /* 無視 */ }
   }, [boards])
   const [selectedId, setSelectedId] = useState(null)
   const [addOpen, setAddOpen] = useState(false)

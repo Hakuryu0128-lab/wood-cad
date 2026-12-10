@@ -1489,7 +1489,7 @@ button {
 /* 図面 */
 .drawing-sheet { max-width: 960px; }
 .dwg-wrap { overflow-x: auto; }
-.dwg { display: block; margin: 0 auto; background: #fff; }
+.dwg { display: block; margin: 0 auto; background: #fff; width: 100%; height: auto; }
 .dwg-note { font-size: 12px; color: #555; margin: 6px 0 0; }
 .dwg-actions { display: flex; gap: 8px; align-items: center; }
 @media print { .dwg-actions { display: none; } }
@@ -1497,3 +1497,16 @@ button {
 .length-steps { align-items: stretch; }
 .grain-readout { margin: 4px 0 8px; font-size: 13px; color: var(--color-neutral-solid-gray-600, #666); }
 .bar-diagram { max-width: 100%; height: auto; display: block; }
+
+/* 図面：第三角法／等角図の切りかえ、部品の一覧、印刷の大きさ（2026-12-10） */
+.dwg-tabs { display: flex; gap: 0; margin: 4px 0 10px; border-bottom: 2px solid #d9d9d9; }
+.dwg-tabs button { border: 0; background: none; padding: 10px 16px; font-size: 15px; color: #4d4d4d; border-bottom: 3px solid transparent; margin-bottom: -2px; cursor: pointer; }
+.dwg-tabs button.is-on { color: #0017c1; border-bottom-color: #0017c1; font-weight: bold; }
+.dwg-parts { border-collapse: collapse; margin-top: 8px; font-size: 13px; }
+.dwg-parts th, .dwg-parts td { border: 1px solid #999; padding: 3px 8px; text-align: center; }
+@media print {
+  .dwg-tabs { display: none; }
+  .dwg { width: var(--dwg-w) !important; max-width: none; }
+}
+.matlayout-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #333; }
+.matlayout-legend span { display: inline-flex; align-items: center; gap: 4px; }

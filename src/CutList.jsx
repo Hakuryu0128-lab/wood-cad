@@ -2,24 +2,8 @@ import { useId, useMemo } from 'react'
 import { summarizeStockUsage } from './stock'
 import { cm } from './space'
 import MaterialLayout from './MaterialLayout'
+import { groupBoards } from './parts'
 import { cornersSummary, outlinePoints, hasCorners } from './corners'
-
-// 同じ厚み・幅・長さ・木目方向の板をまとめて「◯枚」とカウントする
-function groupBoards(boards) {
-  const map = new Map()
-  boards.forEach((b) => {
-    // 角の加工が違う板は別の行にする
-    const corners = hasCorners(b) ? b.corners : null
-    const stockWidth = b.stockWidth && b.stockWidth !== b.width ? b.stockWidth : null
-    const key = `${b.thickness}x${b.width}x${stockWidth}x${b.length}x${b.grainAxis}x${JSON.stringify(corners)}`
-    if (!map.has(key)) {
-      map.set(key, { ids: [], thickness: b.thickness, width: b.width, stockWidth, length: b.length, grainAxis: b.grainAxis, corners, count: 0 })
-    }
-    map.get(key).count += 1
-    map.get(key).ids.push(b.id)
-  })
-  return Array.from(map.values()).sort((a, b) => b.length - a.length || b.width - a.width || b.thickness - a.thickness)
-}
 
 // 板1枚分の簡易寸法図（上から見た形＋木目の向き＋寸法）
 function CutDiagram({ length, width, grainAxis, corners }) {
