@@ -67,8 +67,14 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
   const fullWidth = board.stockWidth ?? board.width
   const ripped = board.width < fullWidth
 
-  const changeWidth = (e) => {
-    const text = e.target.value
+  const changeWidth = (e) => setWidthText(e.target.value)
+  // 幅も15mmずつ変えるボタン（せまくするだけ。材料の幅より広くはしない）
+  const stepWidth = (d) => {
+    const cur = Number(widthDraft) || board.width
+    const next = Math.round(cur / 15) * 15 + d
+    setWidthText(String(Math.min(fullWidth, Math.max(15, next))))
+  }
+  const setWidthText = (text) => {
     setWidthDraft(text)
     const v = Number(text)
     if (text === '' || !Number.isFinite(v) || v <= 0) {
@@ -219,7 +225,8 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
               className="dads-input"
               type="number"
               inputMode="numeric"
-              min="10"
+              min="15"
+              step="15"
               max={fullWidth}
               value={widthDraft}
               onChange={changeWidth}
@@ -227,6 +234,10 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
               aria-invalid={widthError ? 'true' : 'false'}
               aria-describedby={widthError ? 'insp-width-error' : 'insp-width-note'}
             />
+            <div className="length-steps" role="group" aria-label="幅を15mmずつ変える">
+              <button className="dads-btn outline sm" onClick={() => stepWidth(-15)} disabled={board.width <= 15}>−15mm</button>
+              <button className="dads-btn outline sm" onClick={() => stepWidth(15)} disabled={board.width >= fullWidth}>＋15mm</button>
+            </div>
             {widthError ? (
               <p id="insp-width-error" className="field-error" role="alert">
                 {widthError}
@@ -235,7 +246,7 @@ export default function Inspector({ board, onChange, onRotate, onOrientation, on
               <p id="insp-width-note" className="width-note">
                 {ripped
                   ? `幅${fullWidth}mmの材料を縦に切って${board.width}mmにします。切り落とした残りは使いません。`
-                  : `材料の幅は${fullWidth}mmです。狭くすると、縦に切って幅をせまくします。`}
+                  : `材料の幅は${fullWidth}mmです。せまくすると、縦に切って幅をせまくします（15mmきざみ）。`}
               </p>
             )}
             {ripped && (

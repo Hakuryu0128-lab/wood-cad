@@ -152,6 +152,14 @@ export function maxAddableLength(stock, boards, { thickness, width }) {
 
 // 板の長さは15mmきざみ（15の倍数）だけ（2026-12-08 本人の依頼）
 export const LENGTH_STEP = 15
+// 縦びきの幅も15mmきざみ（2026-12-10 本人の依頼。図面の方眼1マス＝15mmで描けるように）
+export function widthStepError(w) {
+  if (w % LENGTH_STEP !== 0) {
+    const lo = Math.max(LENGTH_STEP, Math.floor(w / LENGTH_STEP) * LENGTH_STEP)
+    return `幅は${LENGTH_STEP}mmきざみにしてください（たとえば ${lo}mm か ${lo + LENGTH_STEP}mm）`
+  }
+  return ''
+}
 export function lengthStepError(len) {
   if (len % LENGTH_STEP !== 0) {
     const lo = Math.max(LENGTH_STEP, Math.floor(len / LENGTH_STEP) * LENGTH_STEP)

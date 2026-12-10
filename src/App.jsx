@@ -41,7 +41,7 @@ import {
   clearPending,
 } from './save'
 import * as db from './db'
-import { loadStock, packBars, summarizeStockUsage, stockWidthOf, lengthStepError } from './stock'
+import { loadStock, packBars, summarizeStockUsage, stockWidthOf, lengthStepError, widthStepError } from './stock'
 import { checkCorners } from './corners'
 import './App.css'
 
@@ -528,13 +528,18 @@ export default function App() {
   }
 
   // 縦びき：選択中の板の幅を狭くしてよいか調べる。問題がなければ ''、あれば理由の文
-  const WIDTH_MIN = 10
+  const WIDTH_MIN = 15 // 15mmきざみなので、いちばんせまくて15mm
   const checkWidth = (id, width) => {
     const b = boards.find((x) => x.id === id)
     if (!b) return ''
     const full = stockWidthOf(b)
     if (width > full) return `この板の材料の幅は${full}mmです。それより広くはできません`
     if (width < WIDTH_MIN) return `幅は${WIDTH_MIN}mm以上にしてください`
+    // 材料の幅そのまま（縦びきしない）はOK。せまくするときは15mmきざみ
+    if (width !== full) {
+      const stepErr = widthStepError(width)
+      if (stepErr) return stepErr
+    }
     if (checkCorners(b.corners, b.length, width)) return '角の加工が大きすぎるため、この幅にはできません。先に角の加工を小さくしてください。'
     if (!placeAfterResize(b, { width })) return 'ほかの板にぶつかるため、この幅にはできません。少し離してから変えてください。'
     return ''
