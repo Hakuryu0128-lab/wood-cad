@@ -172,6 +172,7 @@ const basic = (pw) => ({ Authorization: 'Basic ' + Buffer.from('sensei:' + pw).t
   ok(!fs.existsSync(path.join(STRAY, id1 + '.json')), '外にも書かれた <ID>.json はフォルダの中へ引き取った');
   ok(fs.existsSync(path.join(STRAY, 'weeky.json')), '★WEEKYの資格情報（weeky.json）には触っていない★');
   const yml = fs.readFileSync(path.join(R, 'config', 'cloudflared', 'config.yml'), 'utf8');
+  ok(yml.includes('protocol: http2'), 'config.yml で http2 を使う（学校で QUIC が通らないため）');
   ok(yml.includes('hostname: woodcad-submit.hakuryu.f5.si') && yml.includes(`service: http://127.0.0.1:${SERVER_PORT}`) && yml.includes(path.join(R, 'config', 'cloudflared')),
     'config.yml がこのフォルダとこのポートを向いている');
   r = await lp('/api/tunnel/setup', { hostname: 'woodcad-submit.hakuryu.f5.si' });
