@@ -335,13 +335,13 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
         position={[0, 0, 0]}
         args={[1200, 1200]}
         cellSize={15}
-        cellThickness={0.5}
-        cellColor="#c7cdd6"
+        cellThickness={0.9}
+        cellColor="#b3bccb"
         sectionSize={150}
-        sectionThickness={1.2}
-        sectionColor="#8b95a3"
-        fadeDistance={1400}
-        fadeStrength={1}
+        sectionThickness={1.4}
+        sectionColor="#7d8796"
+        fadeDistance={3000}
+        fadeStrength={1.5}
         infiniteGrid={false}
       />
 
