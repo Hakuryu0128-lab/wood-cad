@@ -1,9 +1,10 @@
 import { useState } from 'react'
 
-// 選んでいる板を1cm(10mm)ずつ動かすボタン（右下）。
+// 選んでいる板を1マス（15mm）ずつ動かすボタン（右下）。
+// 2026-12-11：図面の方眼1マス（尺度1:3で5mm）＝実物15mm に合わせて、1cm → 15mm に変更。
 // 前後左右は「いま画面に見えている向き」で動く（▲＝画面の奥へ、▶＝画面の右へ）。
 // 視点を回しても、押した方向に動くようにするため。
-const STEP = 10 // mm = 1cm
+const STEP = 15 // mm = 方眼1マス
 
 export default function DPad({ visible, onMove, onPlaceOnTop, onPlaceOnFloor }) {
   // ふだんはたたんでおく（板はドラッグで動かすのが基本。細かく合わせたいときだけ開く）
@@ -13,15 +14,15 @@ export default function DPad({ visible, onMove, onPlaceOnTop, onPlaceOnFloor }) 
   if (collapsed) {
     return (
       <button className="dpad-collapsed" onClick={() => setCollapsed(false)} aria-expanded="false">
-        1cmずつ動かす ▲
+        1マス（15mm）ずつ動かす ▲
       </button>
     )
   }
 
   return (
-    <div className="dpad" role="group" aria-label="板を1cmずつ動かす">
+    <div className="dpad" role="group" aria-label="板を1マス（15mm）ずつ動かす">
       <button className="dpad-label" onClick={() => setCollapsed(true)} aria-expanded="true">
-        1cmずつ動かす ▼
+        1マス（15mm）ずつ動かす ▼
       </button>
       <div className="dpad-grid">
         <div />

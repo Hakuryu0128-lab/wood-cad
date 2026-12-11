@@ -3,6 +3,7 @@ import { summarizeStockUsage } from './stock'
 import { cm } from './space'
 import MaterialLayout from './MaterialLayout'
 import { groupBoards } from './parts'
+import PartsDrawing from './PartsDrawing'
 import { cornersSummary, outlinePoints, hasCorners } from './corners'
 
 // 板1枚分の簡易寸法図（上から見た形＋木目の向き＋寸法）
@@ -207,7 +208,10 @@ export default function CutList({ open, boards, stock = [], user, title, space, 
               </tbody>
             </table>
 
-            <h3 className="cutlist-subheading">材料取り図</h3>
+            <h3 className="cutlist-subheading">部品図（尺度1:3・方眼1マス＝15mm）</h3>
+            <PartsDrawing groups={groups} />
+
+            <h3 className="cutlist-subheading">材料取り図（尺度1:3）</h3>
             <MaterialLayout usage={usage} partNo={partNo} />
             <p className="cutlist-total">合計 {boards.length}枚</p>
           </>

@@ -19,7 +19,6 @@ import { loadAppConfig, sendSubmission } from './submit'
 import { DEFAULT_SPACE, normalizeSpace, checkSpace } from './space'
 import {
   groundOffsetY,
-  snapToGrid,
   rotateQuaternion,
   IDENTITY_QUATERNION,
   findVerticalSnap,
@@ -27,6 +26,7 @@ import {
   topSurfaceUnder,
   resolvePenetration,
   penetratingIds,
+  snapEdges,
   worldAxisOfLocal,
 } from './geometry'
 import {
@@ -73,6 +73,9 @@ export default function App() {
   const [saveMsgType, setSaveMsgType] = useState('info')
   const [stock, setStock] = useState([])
   const [space, setSpace] = useState(DEFAULT_SPACE)
+  useEffect(() => {
+    try { if (new URLSearchParams(location.search).get('test') === '1') window.__woodcadSpace = space } catch { /* 無視 */ }
+  }, [space])
   const [spaceOpen, setSpaceOpen] = useState(false)
 
   // 画面の状態: loading → (user：番号・名前入力) → saves：セーブデータ選択 → edit：設計
@@ -474,12 +477,25 @@ export default function App() {
   // 在庫チェック（足りるかどうか）はAddBoardPanel側で追加前に済ませているので、
   // ここでは受け取った内容をそのまま追加する
   // 新しい板を置く場所：ほかの板にめり込まない所を、手前へ少しずつずらして探す
+  // 「ここを正面にする」：いま画面で見ている側（カメラのある側）を、作品の正面にする（2026-12-11）
+  // 前・後ろ・右・左の4つのうち、いちばん近い向きにそろえる。図面と「見る向き」のボタンはこの正面を基準にする
+  const setFrontFromView = () => {
+    const cam = cameraRef.current
+    if (!cam) return
+    const d = new THREE.Vector3()
+    cam.getWorldDirection(d)
+    const deg = (Math.atan2(-d.x, -d.z) * 180) / Math.PI
+    const front = ((Math.round(deg / 90) * 90) % 360 + 360) % 360
+    setSpaceDirty({ ...space, front })
+    flashMsg(`いま見ている側を正面にしました（床に「正面」の矢印が出ます）`)
+  }
+
   const freeSpot = (spec, start) => {
     for (let i = 0; i < 60; i++) {
-      const pos = [start[0] + (i % 6) * 80 * (i % 2 ? -1 : 1), start[1], start[2] + Math.floor(i / 6) * 80]
+      const pos = snapEdges(spec, [start[0] + (i % 6) * 90 * (i % 2 ? -1 : 1), start[1], start[2] + Math.floor(i / 6) * 90])
       if (penetratingIds(spec, pos, boards).size === 0) return pos
     }
-    return start
+    return snapEdges(spec, start)
   }
 
   const addBoard = ({ thickness, width, length }) => {
@@ -566,7 +582,9 @@ export default function App() {
     if (patch.length !== undefined) { axes.push(worldAxisOfLocal(b.rotation, 'x')); grow = Math.max(grow, Math.abs(patch.length - b.length)) }
     if (patch.width !== undefined) { axes.push(worldAxisOfLocal(b.rotation, 'z')); grow = Math.max(grow, Math.abs(patch.width - b.width)) }
     const horiz = axes.filter((a) => a !== 'y')
-    return resolvePenetration(merged, pos, others, { axes: horiz.length ? horiz : ['x', 'z'], fromPos: b.position, maxPush: grow / 2 + 0.01 })
+    // 板は真ん中を中心にのび縮みするので、15mm変えると端が7.5mmずれる。端をマス目にそろえる
+    const snapped = snapEdges(merged, pos, horiz.length ? horiz : [])
+    return resolvePenetration(merged, snapped, others, { axes: horiz.length ? horiz : ['x', 'z'], fromPos: b.position, maxPush: grow + 0.01 })
   }
 
   const updateBoard = (id, patch) => {
@@ -603,9 +621,10 @@ export default function App() {
     const bottom = Math.max(0, b.position[1] - prevOffset) // 回転前の底面の高さ
     const rotation = makeRotation(b.rotation)
     const newOffset = groundOffsetY(b.length, b.thickness, b.width, rotation)
-    const pos = [b.position[0], bottom + newOffset, b.position[2]]
-    const others = boards.filter((o) => o.id !== id)
     const spec = { ...b, rotation }
+    // 回すと板の端がマス目からずれることがある（厚さ15mmの半分＝7.5mm）ので、端をマス目にそろえる
+    const pos = snapEdges(spec, [b.position[0], bottom + newOffset, b.position[2]])
+    const others = boards.filter((o) => o.id !== id)
     const before = penetratingIds(b, b.position, others)
     const after = penetratingIds(spec, pos, others)
     if ([...after].some((oid) => !before.has(oid))) {
@@ -706,7 +725,9 @@ export default function App() {
         // めり込むなら、動かした向きだけ押し戻して、相手の面にぴったり接したところで止める
         const others = prev.filter((o) => o.id !== b.id)
         const axes = dy !== 0 ? ['y'] : dx !== 0 && dz !== 0 ? ['x', 'z'] : dx !== 0 ? ['x'] : ['z']
-        const p = resolvePenetration(b, [x + dx, newY, z + dz], others, { axes, fromPos: b.position })
+        // 動かした向きの端を15mmのマス目にそろえる（もともとずれていた板も、1回動かせばそろう）
+        const target = snapEdges(b, [x + dx, newY, z + dz], axes)
+        const p = resolvePenetration(b, target, others, { axes, fromPos: b.position })
         if (!p) return b
         return { ...b, position: p }
       })
@@ -719,7 +740,7 @@ export default function App() {
     setBoardsDirty((prev) => prev.map((b) => (b.id === id && !b.locked ? { ...b, position: [x, b.position[1], z] } : b)))
   }
 
-  // ドラッグを離した瞬間に1cm(10mm)グリッドへスナップして確定する
+  // ドラッグを離した瞬間に、板の端を15mmのマス目にそろえて確定する（2026-12-11 まで1cmグリッド）
   // axes: { x, z } … マス目に寄せる方向（ほかの板にそろえた方向は寄せない）
   const snapBoardXZ = (id, axes = { x: true, z: true }) => {
     setBoardsDirty((prev) =>
@@ -727,10 +748,12 @@ export default function App() {
         if (b.id !== id || b.locked) return b
         const others = prev.filter((o) => o.id !== b.id)
         const ok = (pos) => penetratingIds(b, pos, others).size <= penetratingIds(b, b.position, others).size
-        let pos = [axes.x ? snapToGrid(b.position[0]) : b.position[0], b.position[1], axes.z ? snapToGrid(b.position[2]) : b.position[2]]
+        // 板の端を15mmのマス目にそろえる（2026-12-11）
+        const want = [axes.x && 'x', axes.z && 'z'].filter(Boolean)
+        let pos = snapEdges(b, b.position, want)
         // マス目に寄せるとめり込むなら、寄せない（その向きだけ）
-        if (!ok(pos)) pos = [b.position[0], b.position[1], pos[2]]
-        if (!ok(pos)) pos = [pos[0] === b.position[0] && axes.x ? snapToGrid(b.position[0]) : b.position[0], b.position[1], b.position[2]]
+        if (!ok(pos)) pos = snapEdges(b, b.position, want.filter((a) => a !== 'x'))
+        if (!ok(pos)) pos = snapEdges(b, b.position, want.filter((a) => a !== 'z'))
         if (!ok(pos)) pos = b.position
         return { ...b, position: pos }
       })
@@ -797,6 +820,7 @@ export default function App() {
         cameraRef={cameraRef}
         drawRef={drawRef}
         viewRef={viewRef}
+        front={space.front || 0}
         cornerMode={!!selectedBoard && !selectedBoard.locked && inspectorTab === 'corner'}
         cornerSel={cornerSel}
         onPickCorner={pickCorner}
@@ -850,10 +874,11 @@ export default function App() {
           {[['iso', '等角図'], ['front', '正面'], ['top', '上'], ['right', '右']].map(([k, label]) => (
             <button key={k} onClick={() => viewRef.current && viewRef.current(k)}>{label}</button>
           ))}
+          <button className="view-bar-front" onClick={setFrontFromView} title="いま見ている側を、作品の正面にします">ここを正面にする</button>
         </div>
       )}
 
-      <DrawingSheet open={drawingOpen} onClose={() => setDrawingOpen(false)} boards={boards} drawRef={drawRef} user={owner} title={slot?.title} />
+      <DrawingSheet open={drawingOpen} onClose={() => setDrawingOpen(false)} boards={boards} drawRef={drawRef} user={owner} title={slot?.title} front={space.front || 0} />
 
       <AddBoardPanel open={addOpen} onClose={() => setAddOpen(false)} onAdd={addBoard} stock={stock} boards={boards} />
 

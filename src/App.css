@@ -1510,3 +1510,10 @@ button {
 }
 .matlayout-legend { display: flex; flex-wrap: wrap; gap: 14px; font-size: 12px; color: #333; }
 .matlayout-legend span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* 方眼の図（部品図・材料取り図）：画面では横いっぱい、印刷では本物の大きさ（方眼が5mm） */
+.grid-sheet { display: block; width: 100%; height: auto; background: #fff; }
+@media print { .grid-sheet { width: var(--sheet-w) !important; max-width: none; } }
+/* 作品の「正面」（2026-12-11） */
+.front-label { background: #0017c1; color: #fff; font-size: 13px; font-weight: bold; padding: 2px 8px; border-radius: 10px; white-space: nowrap; }
+.view-bar button.view-bar-front { color: #0017c1; font-weight: bold; }

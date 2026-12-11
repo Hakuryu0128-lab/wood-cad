@@ -9,7 +9,16 @@ import { boardBox } from './geometry.js'
 //
 // 単位は mm。width = X方向, depth = Z方向, height = Y方向。
 
-export const DEFAULT_SPACE = { enabled: false, width: 400, depth: 250, height: 300 }
+export const DEFAULT_SPACE = { enabled: false, width: 400, depth: 250, height: 300, front: 0 }
+
+// 作品の「正面」の向き（2026-12-11）。Y軸まわりの角度（度）。設計といっしょに保存する（space の中に入れておく）。
+//   0 … 手前（＋Z）　90 … 右（＋X）　180 … 奥（−Z）　270 … 左（−X）
+// 図面（正面図・等角図）と「見る向き」のボタンは、この正面を基準にする。
+export const FRONTS = [0, 90, 180, 270]
+export function frontVector(front) {
+  const a = ((front || 0) * Math.PI) / 180
+  return [Math.round(Math.sin(a)), 0, Math.round(Math.cos(a))]
+}
 
 const TOLERANCE = 0.5 // mm: 計算誤差でぴったりの板が赤くならないように
 
@@ -21,6 +30,7 @@ export function normalizeSpace(s) {
     width: num(s.width, DEFAULT_SPACE.width),
     depth: num(s.depth, DEFAULT_SPACE.depth),
     height: num(s.height, DEFAULT_SPACE.height),
+    front: FRONTS.includes(Number(s.front)) ? Number(s.front) : 0,
   }
 }
 

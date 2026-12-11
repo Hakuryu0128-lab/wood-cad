@@ -309,3 +309,19 @@ export function worldAxisOfLocal(quaternion, local) {
   const a = [Math.abs(v.x), Math.abs(v.y), Math.abs(v.z)]
   return a[0] >= a[1] && a[0] >= a[2] ? 'x' : a[1] >= a[2] ? 'y' : 'z'
 }
+
+// ---- 板の端を15mmのマス目にそろえる（2026-12-11） ----
+// 図面は尺度1:3・5mm方眼なので、実物の15mmが方眼1マス。板の長さ・幅・厚さも15mmきざみなので、
+// 板の「端」（中心ではない）を15mmの倍数にそろえれば、どの線も方眼の線に乗る。
+export const MOVE_STEP = 15
+// spec の板を pos に置いたとき、axes の向きについて、いちばん小さい側の端が15mmの倍数になるように pos をずらす
+export function snapEdges(spec, pos, axes = ['x', 'z'], step = MOVE_STEP) {
+  const box = boardBox(spec.length, spec.thickness, spec.width, spec.rotation, pos)
+  const p = [...pos]
+  const idx = { x: 0, y: 1, z: 2 }
+  for (const ax of axes) {
+    const min = box.min[ax]
+    p[idx[ax]] += Math.round(min / step) * step - min
+  }
+  return p
+}

@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { GRID } from './drawing'
+import { GRID, rotateForFront } from './drawing'
+import { C_GRID, C_DIM, PRINT_MAX_W, SquareGrid, DimLine } from './drawkit'
 import { groupBoards, partNumbers } from './parts'
 import { cornersSummary } from './corners'
 
@@ -9,17 +10,6 @@ import { cornersSummary } from './corners'
 //   ・尺度 1:3（板の厚さ15mm → 図面で5mm＝方眼1マス）
 //   ・第三角法は 5mm方眼、等角図は 5mmの等角図用シート（三角の方眼）
 // 図面の座標の単位は「紙の上のmm」。印刷すると、方眼が本物の5mmになる大きさで出る（入りきらないときは縮める）。
-
-const C_GRID = '#a9c8ea'
-const C_DIM = '#0017c1'
-
-// 方眼（5mm）
-function SquareGrid({ w, h }) {
-  const lines = []
-  for (let x = 0; x <= w + 0.01; x += GRID) lines.push(<line key={'x' + x} x1={x} y1={0} x2={x} y2={h} />)
-  for (let y = 0; y <= h + 0.01; y += GRID) lines.push(<line key={'y' + y} x1={0} y1={y} x2={w} y2={y} />)
-  return <g stroke={C_GRID} strokeWidth="0.15">{lines}</g>
-}
 
 // 等角図用の方眼（1辺5mmの三角形）：縦の線と、右上がり30°・左上がり30°の線。origin を通るようにそろえる
 function IsoGrid({ w, h, origin }) {
@@ -47,30 +37,6 @@ function IsoGrid({ w, h, origin }) {
   return (
     <g stroke={C_GRID} strokeWidth="0.15" clipPath="url(#dwg-clip)">
       {lines}
-    </g>
-  )
-}
-
-// 寸法線（両はしに矢印、寸法の数字）。単位は紙のmm。label は実物のmm
-function DimLine({ x1, y1, x2, y2, label, vertical }) {
-  const len = Math.hypot(x2 - x1, y2 - y1)
-  const small = len < 7
-  const mx = (x1 + x2) / 2, my = (y1 + y2) / 2
-  const tx = vertical ? mx - 1 : mx
-  const ty = vertical ? my : my - 1
-  return (
-    <g>
-      <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={C_DIM} strokeWidth="0.2" markerStart="url(#dwg-arrow)" markerEnd="url(#dwg-arrow)" />
-      <text
-        x={tx}
-        y={ty}
-        fontSize={small ? 2.4 : 3}
-        fill={C_DIM}
-        textAnchor="middle"
-        transform={vertical ? `rotate(-90 ${tx} ${ty})` : undefined}
-      >
-        {label}
-      </text>
     </g>
   )
 }
@@ -142,8 +108,6 @@ function Defs({ w, h }) {
   )
 }
 
-// 印刷：方眼が本物の5mmになる大きさ（A4横に入りきらないときは縮める）
-const PRINT_MAX_W = 277
 
 function ThirdAngleSheet({ d, user, title }) {
   const W = Math.max(d.width, 100)
@@ -226,7 +190,7 @@ function PartsTable({ boards }) {
   )
 }
 
-export default function DrawingSheet({ open, onClose, boards, drawRef, user, title }) {
+export default function DrawingSheet({ open, onClose, boards, drawRef, user, title, front = 0 }) {
   const [kind, setKind] = useState('third')
   const [dwg, setDwg] = useState({ third: null, iso: null })
   const [error, setError] = useState('')
@@ -238,7 +202,9 @@ export default function DrawingSheet({ open, onClose, boards, drawRef, user, tit
     try {
       const r = drawRef?.current
       if (!r || !boards.length) { setDwg({ third: null, iso: null }); return }
-      setDwg({ third: r.third(boards), iso: r.iso(boards, partNo) })
+      // 作品の正面が手前に来るように回してから描く（2026-12-11）
+      const view = rotateForFront(boards, front)
+      setDwg({ third: r.third(view), iso: r.iso(view, partNo) })
     } catch {
       setDwg({ third: null, iso: null })
       setError('図面を作れませんでした。もう一度開いてください。')

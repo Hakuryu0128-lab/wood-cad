@@ -3,9 +3,9 @@ import { Canvas, useThree, useFrame } from '@react-three/fiber'
 import { OrbitControls, Grid, Html } from '@react-three/drei'
 import * as THREE from 'three'
 import Board from './Board'
-import { findFaceSnap, findStackAlign, resolvePenetration } from './geometry'
+import { findFaceSnap, findStackAlign, resolvePenetration, snapEdges } from './geometry'
 import { makeThirdAngle, makeIsometric, viewPreset } from './drawing'
-import { cm } from './space'
+import { cm, designBox, frontVector } from './space'
 
 const SNAP_THRESHOLD = 15 // mm: これより近づいたら面が吸い付く
 const DISPLAY_RADIUS = 250 // mm: これより近ければ距離を表示する
@@ -67,7 +67,48 @@ function makeCapture(gl, scene, camera) {
   }
 }
 
-function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd, space, spaceCheck, outsideIds, captureRef, cameraRef, cornerMode, cornerSel, onPickCorner, drawRef, viewRef }) {
+// 作品の「正面」の印（床の上の矢印と「正面」の文字）。（2026-12-11）
+// 正面が決まっていないと、図面が後ろから見た図になることがあるので、どちらが正面か見えるようにする
+function FrontMarker({ boards, front }) {
+  const box = designBox(boards)
+  if (!box) return null
+  const [fx, , fz] = frontVector(front)
+  const cx = (box.minX + box.maxX) / 2, cz = (box.minZ + box.maxZ) / 2
+  const half = fx !== 0 ? (box.maxX - box.minX) / 2 : (box.maxZ - box.minZ) / 2
+  const d = half + 45
+  const pos = [cx + fx * d, 0.6, cz + fz * d]
+  const ang = Math.atan2(fx, fz) // +Z を向いた矢印を、正面の向きへ回す
+  return (
+    <group position={pos} rotation={[0, ang, 0]}>
+      {/* 矢印（正面の向きをさす） */}
+      <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]}>
+        <shapeGeometry args={[arrowShape()]} />
+        <meshBasicMaterial color="#0017c1" transparent opacity={0.75} toneMapped={false} />
+      </mesh>
+      <Html center position={[0, 2, -26]} zIndexRange={[5, 0]} style={{ pointerEvents: 'none' }}>
+        <div className="front-label">正面</div>
+      </Html>
+    </group>
+  )
+}
+let _arrow = null
+function arrowShape() {
+  if (_arrow) return _arrow
+  const s = new THREE.Shape()
+  // 平面の y が床の −Z（回して寝かせるため）。先が手前（＋Z）を向く
+  s.moveTo(0, -30)
+  s.lineTo(14, -14)
+  s.lineTo(5, -14)
+  s.lineTo(5, 10)
+  s.lineTo(-5, 10)
+  s.lineTo(-5, -14)
+  s.lineTo(-14, -14)
+  s.closePath()
+  _arrow = s
+  return s
+}
+
+function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd, space, spaceCheck, outsideIds, captureRef, cameraRef, cornerMode, cornerSel, onPickCorner, drawRef, viewRef, front = 0 }) {
   const { camera, gl, scene } = useThree()
   useEffect(() => {
     if (captureRef) captureRef.current = makeCapture(gl, scene, camera)
@@ -91,11 +132,13 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
   const [snapInfo, setSnapInfo] = useState(null) // { boardId, dist, snapped } | null
   const focusTargetRef = useRef(null) // 選択した板を視界の中心にするためのアニメーション目標
   const camGoalRef = useRef(null) // 見る向きのボタン：カメラの行き先 { position, target }
+  const frontRef = useRef(front)
+  frontRef.current = front
   useEffect(() => {
     if (drawRef) drawRef.current = { third: (list) => makeThirdAngle(gl, list), iso: (list, partNo) => makeIsometric(gl, list, partNo) }
     if (viewRef) viewRef.current = (kind) => {
       focusTargetRef.current = null
-      camGoalRef.current = viewPreset(kind, boardsRef.current, camera)
+      camGoalRef.current = viewPreset(kind, boardsRef.current, camera, frontRef.current)
     }
   }, [drawRef, viewRef, gl, camera])
 
@@ -159,7 +202,9 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
       // 押し戻せないとき（すき間に入りきらないなど）は、その場から動かさない。
       const moveSafely = (tx, tz) => {
         const spec = { length: board.length, thickness: board.thickness, width: board.width, rotation: board.rotation }
-        const p = resolvePenetration(spec, [tx, board.position[1], tz], others, { axes: ['x', 'z'], fromPos: board.position })
+        // 板の端を15mmのマス目にそろえてから（2026-12-11）、めり込みを押し戻す
+        const snapped = snapEdges(spec, [tx, board.position[1], tz])
+        const p = resolvePenetration(spec, snapped, others, { axes: ['x', 'z'], fromPos: board.position })
         if (!p) return
         onMoveBoardXZ(drag.id, p[0], p[2])
       }
@@ -214,7 +259,7 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
     }
     const handleUp = () => {
       const drag = dragRef.current
-      // 動かしたときだけ、ほかの板にそろっていない方向を1cmのマス目に寄せて確定する。
+      // 動かしたときだけ、ほかの板にそろっていない方向を15mmのマス目（板の端）に寄せて確定する。
       // （以前はタップしただけでもマス目に寄せていたため、面でくっつけた板をタップすると
       //   位置がずれてすき間ができていた。2026-10-15 修正）
       if (drag.active && drag.id != null && drag.moved && (!drag.alignedX || !drag.alignedZ)) {
@@ -285,14 +330,14 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
         shadow-mapSize={[1024, 1024]}
       />
 
-      {/* 1cm(10mm)刻み、10cm(100mm)ごとに太い線のグリッド */}
+      {/* 15mm（方眼1マス）刻み、150mmごとに太い線のグリッド（2026-12-11 まで1cm／10cm） */}
       <Grid
         position={[0, 0, 0]}
         args={[1200, 1200]}
-        cellSize={10}
+        cellSize={15}
         cellThickness={0.5}
         cellColor="#c7cdd6"
-        sectionSize={100}
+        sectionSize={150}
         sectionThickness={1.2}
         sectionColor="#8b95a3"
         fadeDistance={1400}
@@ -314,6 +359,7 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
         />
       ))}
 
+      {boards.length > 0 && <FrontMarker boards={boards} front={front} />}
       {space.enabled && (
         <SpaceFrame
           space={space}
@@ -363,7 +409,7 @@ function SceneContents({ boards, selectedId, onSelect, onMoveBoardXZ, onDragEnd,
 }
 
 // 単位は mm。作業台は400mm四方を想定。
-export default function Scene({ boards, selectedId, onSelect, onDeselect, onMoveBoardXZ, onDragEnd, space, spaceCheck, outsideIds, captureRef, cameraRef, cornerMode, cornerSel, onPickCorner, drawRef, viewRef }) {
+export default function Scene({ boards, selectedId, onSelect, onDeselect, onMoveBoardXZ, onDragEnd, space, spaceCheck, outsideIds, captureRef, cameraRef, cornerMode, cornerSel, onPickCorner, drawRef, viewRef, front = 0 }) {
   return (
     <Canvas
       shadows
@@ -386,6 +432,7 @@ export default function Scene({ boards, selectedId, onSelect, onDeselect, onMove
         onPickCorner={onPickCorner}
         drawRef={drawRef}
         viewRef={viewRef}
+        front={front}
       />
     </Canvas>
   )

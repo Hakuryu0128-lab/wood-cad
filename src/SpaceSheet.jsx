@@ -27,7 +27,7 @@ export default function SpaceSheet({ open, space, onSave, onClose }) {
       setError('幅・奥行き・高さを正しく入力してください')
       return
     }
-    onSave({ enabled, width: w > 0 ? w : space.width, depth: d > 0 ? d : space.depth, height: h > 0 ? h : space.height })
+    onSave({ ...space, enabled, width: w > 0 ? w : space.width, depth: d > 0 ? d : space.depth, height: h > 0 ? h : space.height })
     onClose()
   }
 

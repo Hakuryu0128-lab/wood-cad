@@ -166,6 +166,19 @@ function edges(list) {
   return out
 }
 
+// 作品の正面（front：Y軸まわりの角度）が手前（＋Z）に来るように、板の位置と向きをまとめて回す（2026-12-11）
+// 正面が決まっていないと、後ろから見た図になってしまうことがあるため
+export function rotateForFront(boards, front = 0) {
+  if (!front) return boards
+  const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (-front * Math.PI) / 180)
+  return boards.map((b) => {
+    const p = new THREE.Vector3(...b.position).applyQuaternion(q)
+    const r = q.clone().multiply(new THREE.Quaternion(...b.rotation))
+    const fix = (v) => Math.round(v * 1e6) / 1e6
+    return { ...b, position: [fix(p.x), fix(p.y), fix(p.z)], rotation: [fix(r.x), fix(r.y), fix(r.z), fix(r.w)] }
+  })
+}
+
 // ★第三角法の正投影図★
 // 戻り値はすべて「紙の上のmm」。図の位置は 5mm の方眼にそろえる（板の端が方眼の線に乗るように）
 export function makeThirdAngle(gl, boards) {
@@ -305,7 +318,7 @@ export function makeIsometric(gl, boards, partNo) {
 
 // 3Dの画面のカメラを「等角図・正面・上・右」の向きにする（見る向きのボタン）
 // 戻り値：カメラの行き先と注視点
-export function viewPreset(kind, boards, camera) {
+export function viewPreset(kind, boards, camera, front = 0) {
   const box = boards.length ? boardsBox(boards) : new THREE.Box3(new THREE.Vector3(-200, 0, -200), new THREE.Vector3(200, 100, 200))
   const c = box.getCenter(new THREE.Vector3())
   const size = box.getSize(new THREE.Vector3())
@@ -318,6 +331,7 @@ export function viewPreset(kind, boards, camera) {
     top: new THREE.Vector3(0, 1, 0.002),
     right: new THREE.Vector3(1, 0.04, 0),
   }
-  const d = (dirs[kind] || dirs.iso).clone().normalize()
+  // 作品の正面（front）を基準にした向き
+  const d = (dirs[kind] || dirs.iso).clone().normalize().applyAxisAngle(new THREE.Vector3(0, 1, 0), (front * Math.PI) / 180)
   return { position: c.clone().addScaledVector(d, dist), target: c }
 }
