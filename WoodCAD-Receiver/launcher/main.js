@@ -226,6 +226,8 @@ function writeYml(id) {
     'tunnel: ' + id,
     'credentials-file: ' + cred,
     'no-autoupdate: true',
+    // 学校のネットワークは QUIC（UDP）が通らない（2026-12-11 技術室PCで確認）。TCPの http2 で張る
+    'protocol: http2',
     'ingress:',
     '  - hostname: ' + cfg.hostname,
     '    service: http://127.0.0.1:' + cfg.port,
